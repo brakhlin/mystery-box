@@ -1,0 +1,14 @@
+---
+description: Core standards for Mystery Box app
+alwaysApply: true
+---
+
+# Mystery Box Core Standards
+
+- Product is a mystery box app for web, iOS, Android (similar to hapabox.com, rillabox.com).
+- Prioritize fairness and auditability; document RNG source and reward allocation.
+- Keep parity across platforms; centralize domain rules and APIs.
+- Never hardcode secrets; use env/config and avoid logging PII/payment data.
+- Validate inputs at boundaries; handle errors explicitly.
+- Use small, readable functions and descriptive names.
+- Add tests for RNG/fairness logic and purchase/unboxing flows.

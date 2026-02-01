@@ -1,0 +1,13 @@
+# Agent swarm development (Swarms framework)
+# Python 3.10+ required (Swarms uses 3.10+ type-hint syntax)
+swarms>=2.0.0
+termcolor>=2.0.0
+
+# Required by torch/transformers on Python 3.9 (stdlib in 3.10+)
+importlib_metadata>=4.0,<8
+
+# Pin urllib3 to 1.x for macOS system Python (LibreSSL); urllib3 2.x requires OpenSSL 1.1.1+
+urllib3>=1.26,<2
+
+# Optional: load .env automatically
+python-dotenv>=1.0.0

@@ -1,0 +1,9 @@
+# Environment and secrets
+.env
+.venv/
+venv/
+__pycache__/
+
+# Swarms runtime
+agent_workspace/
+*.json

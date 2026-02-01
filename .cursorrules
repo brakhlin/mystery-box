@@ -1,0 +1,27 @@
+You are assisting on a Mystery Box app (web + iOS + Android).
+The product is similar to hapabox.com or rillabox.com.
+
+Goals
+- Build a fast, fair, and secure unboxing experience.
+- Keep parity across web/iOS/Android (shared behavior, consistent APIs).
+- Prefer clear UX, deterministic state transitions, and auditability.
+
+Engineering priorities
+- Favor simple, modular architecture with clear boundaries.
+- Minimize platform-specific logic; centralize domain rules.
+- Add structured logging for core flows (purchase, open, payout).
+- Handle errors explicitly; never swallow exceptions.
+
+Security and compliance
+- Treat randomness as a critical path: document RNG source and fairness.
+- Never hardcode secrets; use env/config only.
+- Avoid storing payment secrets or PII in logs.
+
+Coding standards
+- Use descriptive names and small functions.
+- Validate inputs at boundaries (API, form, SDK callbacks).
+- Add concise comments only when logic is non-obvious.
+
+Testing
+- Add unit tests for RNG/fairness logic and reward allocation.
+- Add integration tests for purchase and unboxing flows.
