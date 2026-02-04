@@ -10,8 +10,8 @@
   - **Auth Service**: users, sessions, JWT, device tokens
   - **Catalog Service**: boxes, items, odds, pricing, availability, odds snapshots
   - **Unboxing Service**: provably-fair engine, nonce management, outcome selection
-  - **Inventory Service**: authoritative user inventory + **wallet ledger/reservations**; sell/ship/upgrade actions
-  - **Payments Service**: fiat/crypto providers, top-ups/withdrawals orchestration; calls Inventory ledger for internal balance
+  - **Asset Service**: authoritative user assets + **wallet ledger/reservations**; sell/ship/upgrade actions
+  - **Payments Service**: fiat/crypto providers, top-ups/withdrawals orchestration; calls Asset ledger for internal balance
   - **Shipping Service**: addresses, shipments, labels, tracking, customs info
   - **Notification Service**: email/SMS/push, templates, delivery logs
 - **Data stores**
@@ -43,7 +43,7 @@ flowchart TB
     AUTH[Auth Service]
     CAT[Catalog Service]
     UNB[Unboxing Service]
-    INV[Inventory Service]
+    INV[Asset Service]
     PAY[Payments Service]
     SHIP[Shipping Service]
     NOTIF[Notification Service]
@@ -54,7 +54,7 @@ flowchart TB
       DBA[(Postgres Auth)]
       DBC[(Postgres Catalog)]
       DBU[(Postgres Unboxing)]
-      DBI[(Postgres Inventory)]
+      DBI[(Postgres Asset)]
       DBP[(Postgres Payments)]
       DBS[(Postgres Shipping)]
       DBN[(Postgres Notification)]
@@ -108,8 +108,8 @@ flowchart TB
 - **Eventing boundary**: MQ is **at-least-once**; consumers must be idempotent and tolerate duplicates.
 - **Authoritative domain boundaries**
   - **Unboxing** is authoritative for *unbox execution and outcome selection*.
-  - **Inventory** is authoritative for *user holdings and wallet ledger (including reservations/holds)*.
-  - **Payments** is authoritative for *payment instruments and provider state*; it orchestrates deposits/withdrawals by calling Inventory ledger endpoints.
+  - **Asset service** is authoritative for *user holdings and wallet ledger (including reservations/holds)*.
+  - **Payments** is authoritative for *payment instruments and provider state*; it orchestrates deposits/withdrawals by calling Asset ledger endpoints.
 
 ### Technology choices & rationale
 
@@ -172,17 +172,17 @@ flowchart TB
 
 **Requirement**: prevent users from unboxing without sufficient funds or spending the same balance twice.
 
-**Pattern**: Inventory ledger exposes a 2-phase flow:
+**Pattern**: Asset ledger exposes a 2-phase flow:
 1. **Reserve** funds for a specific unbox attempt (`reservationId`, amount, currency).
 2. **Capture** reservation if unbox succeeds (outcome committed and inventory credited).
 3. **Cancel** reservation if unbox fails/timeouts.
 4. **Ledger auditability**: wallet balance is derived from an **append-only ledger** of credits/debits/reservations.
 
 **Unboxing orchestration (authoritative)**
-- Unboxing calls Inventory ledger via REST:
-  - `POST /v1/wallet/reservations` (reserve)
-  - `POST /v1/wallet/reservations/{id}/capture`
-  - `POST /v1/wallet/reservations/{id}/cancel`
+- Unboxing calls Asset ledger via REST:
+  - `POST /v1/assets/wallet/reservations` (reserve)
+  - `POST /v1/assets/wallet/reservations/{id}/capture`
+  - `POST /v1/assets/wallet/reservations/{id}/cancel`
 - Reservation is tied to an **idempotency key** (e.g., `unboxAttemptId`) to avoid duplicate reserves/captures on retries.
 - **Reconciliation/compensation**:
   - Reservations have a TTL and auto-cancel if not captured.
@@ -190,19 +190,19 @@ flowchart TB
 
 ---
 
-### Authoritative Unboxing → Inventory path with idempotency
+### Authoritative Unboxing → Asset path with idempotency
 
-**Rule**: Inventory is the only service that can credit items/balance to a user. Unboxing decides the prize, then requests Inventory to apply it.
+**Rule**: Asset service is the only service that can credit items/balance to a user. Unboxing decides the prize, then requests Asset service to apply it.
 
 **Flow (synchronous, REST)**
 1. Unboxing creates `unboxAttemptId` (UUID).
-2. Unboxing reserves funds in Inventory ledger (idempotent).
+2. Unboxing reserves funds in Asset ledger (idempotent).
 3. Unboxing computes outcome and persists outcome record (transaction).
-4. Unboxing calls Inventory:
-   - `POST /v1/inventory/credit` with `{ unboxAttemptId, userId, prizeType, itemId, sellValue, metadata }`
-   - Inventory enforces **idempotency** on `unboxAttemptId` (unique constraint).
-5. If Inventory credit succeeds, Unboxing captures reservation in Inventory ledger.
-6. If Inventory credit fails, Unboxing cancels reservation (or schedules reconciliation).
+4. Unboxing calls Asset service:
+   - `POST /v1/assets/credit` with `{ unboxAttemptId, userId, prizeType, itemId, sellValue, metadata }`
+   - Asset service enforces **idempotency** on `unboxAttemptId` (unique constraint).
+5. If Asset credit succeeds, Unboxing captures reservation in Asset ledger.
+6. If Asset credit fails, Unboxing cancels reservation (or schedules reconciliation).
 7. **Crash safety**: if the process fails between steps 4–5, a reconciliation worker must:
    - Detect `unboxAttemptId` with credited item but uncaptured reservation.
    - Retry capture idempotently (do **not** auto-cancel in this state).
@@ -217,18 +217,18 @@ flowchart TB
 
 **Goal**: allow users to combine multiple items (or their sell value) to open a higher-tier box.
 
-- Inventory exposes `POST /v1/upgrades` with `itemIds[]`, `targetBoxId`.
-- Inventory validates ownership/state, locks items, and creates an **UpgradeAttempt** with idempotency key.
-- Inventory either:
+- Asset service exposes `POST /v1/upgrades` with `itemIds[]`, `targetBoxId`.
+- Asset service validates ownership/state, locks items, and creates an **UpgradeAttempt** with idempotency key.
+- Asset service either:
   - Uses internal sell-value ledger credit to fund the upgrade, or
   - Creates a reservation in the wallet ledger for the upgrade amount.
-- Unboxing runs a provably fair roll for the target box; outcome is credited back via Inventory.
-- On failure, Inventory unlocks items and cancels the reservation.
+- Unboxing runs a provably fair roll for the target box; outcome is credited back via Asset service.
+- On failure, Asset service unlocks items and cancels the reservation.
 
 ---
 
 ### Security & compliance basics
 
-- **Service-to-service auth** is mandatory (mTLS or internal JWT/HMAC), especially for Auth/Payments/Inventory/Unboxing.
+- **Service-to-service auth** is mandatory (mTLS or internal JWT/HMAC), especially for Auth/Payments/Asset/Unboxing.
 - **KMS or equivalent** for server seed encryption at rest.
 - **Audit logs** for wallet ledger changes and unboxing outcomes.

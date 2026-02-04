@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Box {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  description String
+  imageUrl    String?
+  priceCents  Int
+  currency    String
+  status      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+  odds        BoxItemOdds[]
+}
+
+model Item {
+  id               String   @id @default(uuid())
+  sku              String   @unique
+  name             String
+  brand            String?
+  imageUrl         String?
+  marketValueCents Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  deletedAt        DateTime?
+  boxOdds          BoxItemOdds[]
+}
+
+model BoxItemOdds {
+  id     String @id @default(uuid())
+  boxId  String
+  itemId String
+  weight Int
+  tier   String?
+  deletedAt DateTime?
+  box    Box   @relation(fields: [boxId], references: [id])
+  item   Item  @relation(fields: [itemId], references: [id])
+
+  @@index([boxId])
+  @@index([itemId])
+}
+
+model OddsSnapshot {
+  id           String   @id @default(uuid())
+  boxId        String
+  version      Int
+  snapshotJson Json
+  snapshotHash String   @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  @@index([boxId])
+}

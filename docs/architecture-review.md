@@ -281,7 +281,7 @@ describe('Unboxing -> Inventory Contract', () => {
       uponReceiving: 'a credit request for unbox outcome',
       withRequest: {
         method: 'POST',
-        path: '/v1/inventory/credit',
+        path: '/v1/assets/credit',
         body: {
           unboxAttemptId: uuid(),
           userId: '123',

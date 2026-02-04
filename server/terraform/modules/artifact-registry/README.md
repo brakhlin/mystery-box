@@ -1,0 +1,1 @@
+# Artifact Registry module placeholder

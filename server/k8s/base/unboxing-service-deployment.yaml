@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unboxing-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: unboxing-service
+  template:
+    metadata:
+      labels:
+        app: unboxing-service
+    spec:
+      containers:
+        - name: unboxing-service
+          image: misterybox/unboxing-service:local
+          ports:
+            - containerPort: 3005
+          env:
+            - name: PORT
+              value: "3005"
+            - name: DATABASE_URL
+              value: "postgresql://postgres:postgres@host.minikube.internal:5432/unboxing_service"
+            - name: CATALOG_SERVICE_URL
+              value: "http://catalog-service:3002"
+            - name: ASSET_SERVICE_URL
+              value: "http://asset-service:3004"

@@ -41,7 +41,7 @@ def _maybe_responses_llm(system_prompt: str, model_name: str) -> ResponsesLLM | 
         return ResponsesLLM(
             model_name=model_name,
             system_prompt=system_prompt,
-            temperature=0.5,
+            temperature=None,
             max_output_tokens=4096,
         )
     return None

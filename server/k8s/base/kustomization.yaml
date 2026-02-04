@@ -1,0 +1,11 @@
+resources:
+  - auth-service-deployment.yaml
+  - auth-service-service.yaml
+  - user-service-deployment.yaml
+  - user-service-service.yaml
+  - catalog-service-deployment.yaml
+  - catalog-service-service.yaml
+  - asset-service-deployment.yaml
+  - asset-service-service.yaml
+  - unboxing-service-deployment.yaml
+  - unboxing-service-service.yaml

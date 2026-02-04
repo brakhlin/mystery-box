@@ -1,0 +1,14 @@
+resources:
+  - ../../base
+
+images:
+  - name: misterybox/auth-service
+    newTag: local
+  - name: misterybox/user-service
+    newTag: local
+  - name: misterybox/catalog-service
+    newTag: local
+  - name: misterybox/asset-service
+    newTag: local
+  - name: misterybox/unboxing-service
+    newTag: local

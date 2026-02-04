@@ -1,49 +1,55 @@
 ## 1) Assessment
 
 ### Web (Next.js/React)
-- **Config/environment:** Present (public API base URL, env, optional Sentry/CDN/analytics).
-- **Main screens/flows:** Present and covers required areas (catalog, unboxing, inventory, wallet/payments, shipping, profile/seed mgmt).
-- **Development steps:** Present and sequenced reasonably.
-- **Odds + verification UX:** Explicit odds table + provably-fair verification screen and payload.
-- **Release strategy:** Present (feature flags + staged rollout).
+- **Config/environment:** Present (`NEXT_PUBLIC_API_BASE_URL`, env, optional Sentry/CDN/analytics).
+- **Main screens/flows:** Covers required spec areas: catalog, box detail with odds, unboxing + verification, inventory (sell/upgrade/ship), wallet (deposit/withdraw/history), profile + client seed management.
+- **Development steps:** Reasonable phased build-out; includes auth, catalog, unboxing, inventory/wallet, seeds, monitoring/tests.
+- **Trust/odds/verification:** Explicit odds table, serverSeedHash pre-commit, full verification payload and recomputation UX.
 
 ### Android (React Native)
-- **Config/environment:** Present.
-- **Main screens/flows:** Present and covers required areas.
-- **Development steps:** Present.
-- **Odds + verification UX:** Included (odds list/table + verify link/payload).
-- **Release strategy:** Present (internal → beta → staged).
+- **Config/environment:** Present (`API_BASE_URL`, `ENV`, optional Sentry/analytics).
+- **Main screens/flows:** Matches required areas (catalog, unboxing+verify, inventory, wallet, profile/client seed).
+- **Development steps:** Present (scaffold, API/auth refresh, persistence, core flows, tests + release pipeline).
+- **Trust/odds/verification:** Included (odds list/table + verify link + payload).
 
 ### iOS (React Native)
 - **Config/environment:** Present.
-- **Main screens/flows:** Present and covers required areas.
-- **Development steps:** Present.
-- **Odds + verification UX:** Included.
-- **Release strategy:** Present (TestFlight → phased).
+- **Main screens/flows:** Matches required areas.
+- **Development steps:** Present; mentions secure storage and release pipeline.
+- **Trust/odds/verification:** Included.
 
 ### Shared concerns (cross-platform)
-- **Shared API integration:** Clear single public domain via Ingress, REST endpoints, versioning, auth patterns (cookies+CSRF web; bearer+secure storage mobile), idempotency keys, polling/backoff.
-- **State management:** Specified (React Query + Zustand/RTK).
-- **Trust requirements:** Odds display, serverSeedHash pre-commit, post-reveal proof fields, verification history, and deterministic recomputation details are included.
+- **Shared API integration:** Clear “single public domain via Nginx Ingress”, versioning (`/v1`→`/v2`), auth approach split (cookies+CSRF on web, bearer+Keychain/Keystore on mobile), idempotency keys, polling/backoff, integer cents.
+- **State management:** Named (React Query + Zustand/RTK) for web and mobile (though selection guidance is broad).
+- **Release strategy:** Present for all platforms (feature flags web; staged rollouts Android/iOS).
+- **Payments, inventory, shipping:** End-to-end UX states and item state machine described; includes KYC gating before withdrawals.
+- **Notifications:** Push + inbox + preference storage defined.
+- **Error/loading/non-functional:** Good coverage (declines, insufficient funds, fairness mismatch, rate limit, offline, skeletons, a11y, localization).
 
-## 2) Gaps or issues (missing/vague)
+## 2) Gaps or issues (missing/vague/inconsistent)
 
-1. **Platform choice mismatch risk:** Plan uses **React Native** for Android/iOS; if the Mystery Box spec expects *native* (Kotlin/Swift) clients, this is a spec deviation. If RN is allowed, fine—but it should be explicitly confirmed.
-2. **Payments integration details are high-level:** Mentions redirects/3DS and SDK callbacks, but lacks:
-   - concrete payment provider/SDK handling approach per platform,
-   - deep-link URL schemes/universal links setup steps,
-   - receipt/return URL handling and edge cases (app killed, resumed).
-3. **Provably-fair algorithm coupling:** Client plan hardcodes canonicalization/HMAC mapping rules. If the backend spec defines a different format (or wants algorithm agility), the client should instead:
-   - rely on server-provided “verification recipe/version,” or
-   - support multiple algorithm versions (e.g., `pfVersion`) to avoid breaking old receipts.
-4. **Polling-only constraint vs UX:** “Polling only” is stated; however, notifications/push are also planned. Clarify whether push is **only informational** (no state mutation) and that authoritative state still comes from REST polling/refresh to stay consistent.
-5. **Security details incomplete for web:** Mentions CSRF token, but no plan for:
-   - CSRF token acquisition/rotation strategy,
-   - cookie `SameSite` policy expectations,
-   - XSS mitigation practices for displaying fairness payload/copyable data.
-6. **Inventory/wallet “exactly once” handling is vague:** Mentions “reconcile on refresh,” but no concrete client strategy (e.g., dedupe by immutable receiptId/unboxId, optimistic vs pessimistic updates).
-7. **No explicit API contract artifacts:** Missing mention of OpenAPI/typed client generation, error schema, and how mobile/web stay in sync with `/v1` (important for multi-platform consistency).
+1. **Endpoint naming inconsistencies**
+   - Shared routes list includes `/v1/catalog`, but provably-fair section uses `GET /v1/boxes/:boxId/odds` and `/v1/odds-snapshots/:id`.
+   - Box detail/profile steps reference `/v1/users/me` (fine), but catalog endpoints should be standardized (e.g., `/v1/catalog/boxes/:id/odds` vs `/v1/boxes/...`) to avoid client/server mismatch.
+
+2. **WebSockets vs “REST-only” constraint (needs clarification)**
+   - Plan proposes WebSockets at `/v1/notifications/ws`. If the Mystery Box spec mandates **REST-only** for all non-browser/server interactions, this is probably fine (client↔server is not “inter-service”), but you should explicitly confirm: **WS is only client-facing**, and all backend service-to-service remains REST.
+
+3. **Provably-fair verification depends on exact backend canonicalization**
+   - You define a specific concatenation format and “first 13 bytes → float” mapping. This must match the server’s implementation exactly; otherwise the “Verify” screen will regularly mismatch. The plan should reference a **single shared spec/fixture** (test vectors) provided by backend to guarantee parity across web/Android/iOS.
+
+4. **Mobile build/release details are high-level**
+   - Mentions “release pipeline” but lacks specifics required in practice: build flavors (staging/prod), signing (Keystore, provisioning profiles), environment switching strategy, OTA updates policy (if any), and deep-link/Universal Link/App Link configuration for payment redirects.
+
+5. **Payments integration specifics are abstract**
+   - UI states are covered, but no concrete plan for handling provider redirect return URLs, interrupted flows, or “pending for long time” reconciliation (e.g., resume on app relaunch, dedicated “Pending transactions” recovery).
+
+6. **State management choice is ambiguous**
+   - “Zustand/Redux Toolkit” is listed as alternatives. The plan should choose one per client (or define clear boundaries) to reduce architectural drift, especially around auth/session, wallet balance, inventory reconciliation, and optimistic updates.
+
+7. **Admin web scope may be incomplete for operational needs**
+   - Includes catalog CRUD and KYC updates, but if the spec expects admin control over odds snapshots/provably-fair commitments, fraud holds, withdrawals review/approvals, or payment provider reconciliation, those screens/flows should be explicitly listed.
 
 ## 3) Verdict
 
-**Conditional pass** — Strong coverage of required screens/flows across Web/Android/iOS and good provably-fair + odds UX, but needs clarification/corrections on (a) whether React Native is acceptable per spec, (b) payment/deep-link implementation specifics, and (c) versioning/compatibility strategy for provably-fair verification and “exactly once” inventory updates.
+**Conditional pass** — The plan broadly satisfies the spec requirements for Web/Android/iOS (config, core screens/flows, dev steps) and includes strong trust UX (odds + provably-fair verification) plus payments/inventory/wallet coverage. It needs corrections/clarifications around API route consistency, provably-fair algorithm parity (shared fixtures), and more concrete mobile release/deep-link/payment-return handling details.

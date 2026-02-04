@@ -176,7 +176,7 @@ Optional:
 
 ### Shared API integration
 - Clients call a **single public domain** (Nginx Ingress) that routes to services; no direct service hosts.
-- Direct client → service routes via Ingress: `/v1/auth`, `/v1/users`, `/v1/catalog`, `/v1/unboxing`, `/v1/inventory`, `/v1/payments`, `/v1/shipping`, `/v1/notifications`.
+- Direct client → service routes via Ingress: `/v1/auth`, `/v1/users`, `/v1/catalog`, `/v1/unboxing`, `/v1/assets`, `/v1/payments`, `/v1/shipping`, `/v1/notifications`.
 - User profile service: `/v1/users/me` for profile/preferences.
 - JWT auth with refresh flow; **web uses httpOnly cookies + CSRF token**; mobile uses Authorization header + secure storage (Keychain/Keystore).
 - Standard error handling + retries on network failures; use **WebSockets** for frequent updates via `/v1/notifications/ws` and fallback to polling on reconnect.

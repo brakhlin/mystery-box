@@ -5,12 +5,10 @@
 1. **Auth Service** (authentication only: login, tokens, refresh)
 2. **User Service** (profiles, preferences, KYC status)
 3. **Catalog Service** (boxes, items, odds snapshots)
-4. **Inventory Service** (inventory + wallet ledger + reservations)
+4. **Asset Service** (assets + wallet ledger + reservations)
 5. **Unboxing Service** (provably fair + reserve/capture + grant)
 6. **Payments Service** (provider orchestration, top-ups/withdrawals)
 7. **Notification Service** (email/push)
-8. **Shipping Service** (addresses, shipments, tracking)
-9. **Admin Service** (admin UI/API for catalog, users, ops)
 
 ### Shared backend standards (apply to all services)
 
@@ -37,12 +35,12 @@
   - Internal JWTs are short-lived (e.g., 5 minutes) and signed with `SERVICE_JWT_SECRET` provisioned via Kubernetes Secret; rotate by updating the secret and rolling deployments.
   - Use timeouts + retries with jitter and **circuit breakers** for inter-service calls to prevent cascading failures.
 - **WebSockets (client updates)**
-  - Notification service exposes a WSS endpoint for real-time updates (unboxing status, inventory changes, shipping updates).
+  - Notification service exposes a WSS endpoint for real-time updates (unboxing status, asset changes).
   - Authenticate via user JWT on connection; reuse event stream from RabbitMQ/outbox.
 - **RabbitMQ**
   - Use topic exchange named `events` with routing keys like `events.unboxing.*`, `events.payments.*`.
   - Events are **non-authoritative**; authoritative operations are REST.
-  - Use outbox pattern where needed (Inventory, Unboxing, Payments, Shipping) to avoid lost events.
+  - Use outbox pattern where needed (Asset, Unboxing, Payments) to avoid lost events.
   - Each outbox-enabled service runs a relay worker/cron to publish pending events and mark them SENT.
   - **DLQ handling**: configure per-consumer dead-letter exchanges/queues with retry TTL backoff; consumers must be idempotent; alert on DLQ growth and provide replay tooling after fixes.
 - **Idempotency**
@@ -117,7 +115,7 @@
 
 ### Ingress & routing conventions
 
-- **No BFF**: clients call services directly via public path-based routes: `/v1/auth`, `/v1/users`, `/v1/catalog`, `/v1/unboxing`, `/v1/inventory`, `/v1/payments`, `/v1/shipping`, `/v1/notifications`.
+- **No BFF**: clients call services directly via public path-based routes: `/v1/auth`, `/v1/users`, `/v1/catalog`, `/v1/unboxing`, `/v1/assets`, `/v1/payments`, `/v1/notifications`.
 - Internal-only endpoints live under `/internal/*` and are **ClusterIP-only** (not exposed via Ingress).
 
 ---
@@ -240,7 +238,7 @@ Optional:
 3. Implement profile endpoints:
    - `GET /v1/users/me`
    - `PATCH /v1/users/me` (name, avatarUrl, preferences)
-4. Implement KYC status endpoints (admin/internal):
+4. Implement KYC status endpoints (internal ops):
    - `GET /internal/users/:id/kyc`
    - `PATCH /internal/users/:id/kyc`
 5. Integrate with Auth by `authCredentialId` and JWT subject.
@@ -318,19 +316,19 @@ Optional:
    - `GET /v1/boxes/:boxId/odds` (current odds + snapshotHash)
    - `GET /v1/odds-snapshots/:id` (immutable snapshot for verification)
    - `GET /v1/items/:itemId`
-4. Implement admin endpoints (protected by `ADMIN_API_KEY` initially):
-   - `POST /v1/admin/boxes`
-   - `POST /v1/admin/boxes/:boxId/items`
-   - `POST /v1/admin/boxes/:boxId/odds-snapshots`
+4. Implement internal catalog management endpoints (ClusterIP-only, service-auth protected):
+   - `POST /internal/boxes`
+   - `POST /internal/boxes/:boxId/items`
+   - `POST /internal/boxes/:boxId/odds-snapshots`
 5. Canonicalize snapshot JSON before hashing (stable key order) and compute SHA-256.
 6. Enforce snapshot immutability: disallow updates to `OddsSnapshot` (create new versions only).
-7. Redis caching with TTL; invalidate on admin updates.
+7. Redis caching with TTL; invalidate on internal updates.
 8. Tests: snapshot hashing determinism; odds endpoints.
 9. Docker/K8s manifests.
 
 ---
 
-### Inventory Service
+### Asset Service
 
 #### Environment variables (Kubernetes)
 
@@ -408,14 +406,14 @@ Optional:
 
 #### Development steps
 
-1. Scaffold `inventory-service`; add Swagger + env validation.
+1. Scaffold `asset-service`; add Swagger + env validation.
 2. Prisma schema + migrations.
 3. Implement wallet ledger endpoints (authoritative):
-   - `POST /v1/wallet/reservations`
-   - `POST /v1/wallet/reservations/:id/capture`
-   - `POST /v1/wallet/reservations/:id/cancel`
-   - `POST /v1/wallet/credit` (for deposits/promo credits; idempotent by `referenceId`)
-   - `POST /v1/wallet/debit` (for withdrawals; idempotent by `referenceId`)
+   - `POST /v1/assets/wallet/reservations`
+   - `POST /v1/assets/wallet/reservations/:id/capture`
+   - `POST /v1/assets/wallet/reservations/:id/cancel`
+   - `POST /v1/assets/wallet/credit` (for deposits/promo credits; idempotent by `referenceId`)
+   - `POST /v1/assets/wallet/debit` (for withdrawals; idempotent by `referenceId`)
 4. Enforce ledger invariants in a single DB transaction:
    - Available balance = sum(CREDIT) - sum(DEBIT) - open reservations **per currency**.
    - Create ledger entries for **reserve/capture/cancel** in addition to `WalletReservation` rows.
@@ -423,27 +421,24 @@ Optional:
   - Prevent race conditions: use **serializable transactions** and **pessimistic locking** (e.g., `SELECT ... FOR UPDATE`) per `(userId, currency)` during reserve/debit.
    - Reject debit/reserve if it would go negative **per currency**.
    - **Multi-currency** is supported per user (fiat like USD/EUR and internal like VIP/VPT); all ledger queries are scoped by `(userId, currency)`.
-5. Implement inventory credit endpoint (authoritative):
-   - `POST /v1/inventory/credit` with `unboxAttemptId` idempotency.
+5. Implement asset credit endpoint (authoritative):
+   - `POST /v1/assets/credit` with `unboxAttemptId` idempotency.
    - Credit creates item in `PENDING_CAPTURE` until capture succeeds.
 6. Implement capture confirmation endpoint (authoritative):
-   - `POST /v1/inventory/:id/confirm-capture` (moves `PENDING_CAPTURE` → `OWNED`).
+   - `POST /v1/assets/:id/confirm-capture` (moves `PENDING_CAPTURE` → `OWNED`).
 7. Implement revoke endpoint for failed captures:
-   - `POST /v1/inventory/:id/revoke` (moves `PENDING_CAPTURE` → `REVOKED`, logs reason).
-8. Implement inventory list and item detail:
-   - `GET /v1/inventory`
-   - `GET /v1/inventory/:id`
+   - `POST /v1/assets/:id/revoke` (moves `PENDING_CAPTURE` → `REVOKED`, logs reason).
+8. Implement assets list and item detail:
+   - `GET /v1/assets`
+   - `GET /v1/assets/:id`
 9. Implement sell flow:
-   - `POST /v1/inventory/:id/sell` (creates ledger CREDIT)
-10. Implement shipping lock endpoints:
-   - `POST /v1/inventory/:id/lock` (reason=SHIPPING, `referenceId`)
-   - `POST /v1/inventory/:id/mark-shipped` (`shipmentId`, `trackingNumber`, `referenceId`)
-11. Implement upgrade flow:
+   - `POST /v1/assets/:id/sell` (creates ledger CREDIT)
+10. Implement upgrade flow:
    - `POST /v1/upgrades` (lock items, create ledger reservation, call Unboxing upgrade endpoint with `upgradeAttemptId` + `reservationId`).
-12. Add reservation TTL cleanup + reconciliation job:
+11. Add reservation TTL cleanup + reconciliation job:
    - If reservation expires and item is `PENDING_CAPTURE`, trigger revoke.
-13. Emit non-authoritative events `inventory.*` via outbox.
-14. Docker/K8s manifests + tests (idempotency, ledger invariants).
+12. Emit non-authoritative events `assets.*` via outbox.
+13. Docker/K8s manifests + tests (idempotency, ledger invariants).
 
 ---
 
@@ -456,7 +451,7 @@ Required:
 - `NODE_ENV`
 - `DATABASE_URL`
 - `LOG_LEVEL`
-- `INVENTORY_SERVICE_URL`
+- `ASSET_SERVICE_URL`
 - `CATALOG_SERVICE_URL`
 - `UNBOXING_HMAC_ALGO` (e.g. `HMAC_SHA256`)
 - `SERVER_SEED_ENCRYPTION_KEY` (KMS key or symmetric key)
@@ -533,10 +528,10 @@ Optional:
 4. Implement unbox flow:
    - Create `unboxAttemptId` (UUID) with idempotency.
    - Determine snapshot: call `GET /v1/boxes/:boxId/odds` to get current `oddsSnapshotId` + `snapshotHash`, then fetch `GET /v1/odds-snapshots/:id` and verify hash before using.
-   - Reserve funds via Inventory ledger (`POST /v1/wallet/reservations`) with `referenceId=unboxAttemptId`.
+  - Reserve funds via Asset ledger (`POST /v1/assets/wallet/reservations`) with `referenceId=unboxAttemptId`.
    - Compute roll: `HMAC(serverSeed, clientSeed:nonce:boxId:oddsSnapshotHash)`.
    - Persist `UnboxOutcome`.
-   - Call Inventory credit (`POST /v1/inventory/credit`) with `referenceId=unboxAttemptId`.
+  - Call Asset credit (`POST /v1/assets/credit`) with `referenceId=unboxAttemptId`.
    - Capture reservation with `referenceId=unboxAttemptId`; on failure cancel with same reference and reconcile.
    - **Distributed failure handling**:
      - If credit succeeds but capture fails, do **not** auto-cancel; mark `PENDING_CAPTURE`.
@@ -545,13 +540,13 @@ Optional:
    - **Saga state machine**:
      - Track explicit states on `UnboxAttempt` (e.g., RESERVED → OUTCOME_COMPUTED → CREDITED → CAPTURED/FAILED).
      - Compensation rules: on outcome failure cancel reservation; on credit failure cancel reservation; on capture failure retry, and only reverse credit if capture is ultimately rejected.
-   - **Inventory downtime handling**:
-     - If Inventory is unavailable for the entire reservation TTL, cancel reservation and mark attempt FAILED.
+  - **Asset service downtime handling**:
+    - If the Asset service is unavailable for the entire reservation TTL, cancel reservation and mark attempt FAILED.
 5. Implement verification endpoint:
    - `POST /v1/provably-fair/verify` (returns computed roll + item).
 6. Add seed rotation job (time/usage based). On rotation, mark old seed as `REVEALED` and keep encrypted seed ciphertext for later verification lookup.
 7. Add upgrade endpoint:
-   - `POST /v1/unbox/upgrade` with `{ upgradeAttemptId, boxId, reservationId }`, called by Inventory after locking items/reserving funds.
+   - `POST /v1/unbox/upgrade` with `{ upgradeAttemptId, boxId, reservationId }`, called by Asset service after locking items/reserving funds.
    - Upgrade uses the same provably-fair roll as standard unbox; snapshot selection follows the same rule as box unboxing.
 8. Emit non-authoritative event `unboxing.outcome.created` via outbox.
 9. Tests: RNG determinism, idempotency, reserve/capture choreography.
@@ -567,7 +562,7 @@ Required:
 - `NODE_ENV`
 - `DATABASE_URL`
 - `LOG_LEVEL`
-- `INVENTORY_SERVICE_URL` (ledger calls)
+- `ASSET_SERVICE_URL` (ledger calls)
 - `SERVICE_JWT_ISSUER`
 - `SERVICE_JWT_AUDIENCE`
 - `SERVICE_JWT_SECRET`
@@ -629,11 +624,11 @@ Optional:
    - `POST /v1/payments/deposits/webhook` (provider callback)
 4. Verify webhook signatures and enforce replay protection (timestamp + signature).
 5. Use provider idempotency keys for create-intent and withdrawal calls.
-6. On successful deposit, call Inventory ledger `POST /v1/wallet/credit` (idempotent).
+6. On successful deposit, call Asset ledger `POST /v1/assets/wallet/credit` (idempotent).
 7. Implement withdrawals:
    - `POST /v1/payments/withdrawals`
    - `POST /v1/payments/withdrawals/webhook` (provider callback)
-   - Call Inventory ledger `POST /v1/wallet/debit` (idempotent).
+   - Call Asset ledger `POST /v1/assets/wallet/debit` (idempotent).
 8. Emit events `payments.deposit.succeeded`, `payments.withdrawal.completed` via outbox.
 9. Tests: webhook idempotency/signature verification; ledger calls.
 
@@ -684,7 +679,7 @@ Optional:
 #### Development steps
 
 1. Scaffold `notification-service`; add env validation.
-2. Subscribe to MQ events (`unboxing.outcome.created`, `shipping.updated`, `payments.deposit.succeeded`).
+2. Subscribe to MQ events (`unboxing.outcome.created`, `inventory.updated`, `payments.deposit.succeeded`).
 3. Implement dedupe using `ConsumedEvent` (ignore already-processed `eventId`).
 4. Implement user-facing endpoints:
    - `GET /v1/notifications` (paginated inbox)
@@ -700,112 +695,9 @@ Optional:
 
 ---
 
-### Shipping Service
+### Out of scope (future services)
 
-#### Environment variables (Kubernetes)
+The following services are intentionally excluded to keep the backend at **seven services**:
 
-Required:
-- `PORT` (e.g. `3007`)
-- `NODE_ENV`
-- `DATABASE_URL`
-- `LOG_LEVEL`
-- `INVENTORY_SERVICE_URL`
-- `SERVICE_JWT_ISSUER`
-- `SERVICE_JWT_AUDIENCE`
-- `SERVICE_JWT_SECRET`
-- `AUTH_JWKS_URL`
-
-Optional:
-- `RABBITMQ_URL`
-- `SHIPPO_API_KEY` (or other carrier API)
-- `PRISMA_LOG_LEVEL`
-
-#### Main schema tables (Prisma)
-
-- `Shipment`
-  - `id UUID @id @default(uuid())`
-  - `userId UUID @index`
-  - `inventoryItemId UUID`
-  - `status ShipmentStatus` // CREATED, LABEL_PURCHASED, IN_TRANSIT, DELIVERED
-  - `trackingNumber String?`
-  - `carrier String?`
-  - `createdAt DateTime @default(now())`
-  - `updatedAt DateTime @updatedAt`
-  - `deletedAt DateTime?`
-- `Address`
-  - `id UUID @id @default(uuid())`
-  - `userId UUID @index`
-  - `line1 String`
-  - `line2 String?`
-  - `city String`
-  - `state String`
-  - `postalCode String`
-  - `country String`
-  - `createdAt DateTime @default(now())`
-  - `deletedAt DateTime?`
-- `OutboxEvent`
-  - `id UUID @id @default(uuid())`
-  - `eventType String`
-  - `payload Json`
-  - `status OutboxStatus` // PENDING, SENT, FAILED
-  - `createdAt DateTime @default(now())`
-
-#### Development steps
-
-1. Scaffold `shipping-service`; add env validation.
-2. Implement address CRUD:
-   - `GET /v1/addresses`
-   - `POST /v1/addresses`
-3. Implement shipment creation:
-   - `POST /v1/shipments` (calls Inventory `POST /v1/inventory/:id/lock` with `referenceId`)
-4. Integrate carrier API for label purchase and tracking updates.
-5. On shipment updates, call Inventory `POST /v1/inventory/:id/mark-shipped` (idempotent).
-6. Emit `shipping.updated` events via outbox; update delivery status.
-7. Tests: idempotent shipment creation.
-
----
-
-### Admin Service
-
-#### Environment variables (Kubernetes)
-
-Required:
-- `PORT` (e.g. `3009`)
-- `NODE_ENV`
-- `DATABASE_URL`
-- `LOG_LEVEL`
-- `AUTH_JWKS_URL`
-- `SERVICE_JWT_ISSUER`
-- `SERVICE_JWT_AUDIENCE`
-- `SERVICE_JWT_SECRET`
-
-Optional:
-- `PRISMA_LOG_LEVEL`
-
-#### Main schema tables (Prisma)
-
-- `AdminUser`
-  - `id UUID @id @default(uuid())`
-  - `email String @unique`
-  - `role AdminRole` // SUPERADMIN, OPS, SUPPORT
-  - `createdAt DateTime @default(now())`
-  - `deletedAt DateTime?`
-- `AdminAuditLog`
-  - `id UUID @id @default(uuid())`
-  - `adminUserId UUID`
-  - `action String`
-  - `entityType String`
-  - `entityId UUID?`
-  - `createdAt DateTime @default(now())`
-
-#### Development steps
-
-1. Scaffold `admin-service`; add Swagger + env validation.
-2. Prisma schema + migrations.
-3. Implement admin endpoints:
-   - `GET /v1/admin/users` (search, KYC status)
-   - `PATCH /v1/admin/users/:id/kyc`
-   - `GET /v1/admin/catalog/boxes` + CRUD
-4. Require admin JWT with role claims.
-5. Write admin audit logs for all actions.
-6. Docker/K8s manifests + tests.
+- **Shipping Service** (addresses, shipments, tracking)
+- **Admin Service** (admin UI/API for catalog, users, ops)

@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ServerSeed {
+  id          String   @id @default(uuid())
+  seedHash    String   @unique
+  seedCiphertext String
+  status      String
+  activatedAt DateTime @default(now())
+  revealedAt  DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
+model UserNonce {
+  userId    String @id
+  nonce     BigInt
+  updatedAt DateTime @updatedAt
+}
+
+model ClientSeedPreference {
+  userId    String @id
+  clientSeed String
+  updatedAt DateTime @updatedAt
+}
+
+model UnboxAttempt {
+  id              String   @id @default(uuid())
+  userId          String
+  boxId           String
+  priceCents      Int
+  currency        String
+  clientSeed      String
+  nonce           BigInt
+  serverSeedHash  String
+  oddsSnapshotId  String
+  oddsSnapshotHash String
+  status          String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model UnboxOutcome {
+  id            String   @id @default(uuid())
+  unboxAttemptId String  @unique
+  itemId        String
+  rollHash      String
+  rollFloat     Float
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}

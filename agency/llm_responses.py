@@ -42,7 +42,7 @@ class ResponsesLLM:
         self,
         model_name: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.5,
+        temperature: Optional[float] = None,
         max_output_tokens: int = 4096,
         **kwargs: Any,
     ) -> None:
@@ -57,14 +57,17 @@ class ResponsesLLM:
         text = task or ""
         max_output_tokens = max(int(self.max_output_tokens), 16)
 
-        response = litellm.responses(
-            model=self.model_name,
-            input=text,
-            instructions=self.system_prompt,
-            temperature=self.temperature,
-            max_output_tokens=max_output_tokens,
+        request = {
+            "model": self.model_name,
+            "input": text,
+            "instructions": self.system_prompt,
+            "max_output_tokens": max_output_tokens,
             **self.kwargs,
-        )
+        }
+        if self.temperature is not None:
+            request["temperature"] = self.temperature
+
+        response = litellm.responses(**request)
         return _extract_response_text(response)
 
     def __call__(self, *args: Any, **kwargs: Any) -> str:
